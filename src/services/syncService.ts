@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase'
 import type { Medication, DispensingRecord } from '../types/medication'
 import { OfflineStore, type PendingDispense } from '../utils/offlineStore'
+import { toESTDateString } from '../utils/timezone'
 
 type MedRow = {
   id: string
@@ -103,11 +104,14 @@ export class SyncService {
     return OfflineStore.enqueueDispense({
       medicationId: rec.medicationId,
       medicationName: rec.medicationName,
+      patientId: rec.patientId,
       quantity: rec.quantity,
       lotNumber: rec.lotNumber,
       expirationDate: rec.expirationDate,
+      dose: rec.dose,
       dispensedBy: rec.dispensedBy,
       dispensedAt: rec.dispensedAt,
+      physicianName: rec.physicianName,
       indication: rec.indication,
     })
   }
@@ -136,7 +140,8 @@ export class SyncService {
   private async createDispenseRemote(p: PendingDispense): Promise<void> {
     // 1) Insert into dispensing_logs
     const { error: insertError } = await supabase.from('dispensing_logs').insert({
-      log_date: p.dispensedAt.toISOString().split('T')[0],
+      // Store the EST calendar date for log_date
+      log_date: toESTDateString(p.dispensedAt),
       patient_id: `offline-${p.dispensedAt.getTime()}`,
       medication_name: p.medicationName,
       dose_instructions: p.indication,
