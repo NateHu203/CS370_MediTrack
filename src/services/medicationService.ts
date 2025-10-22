@@ -390,6 +390,18 @@ export class MedicationService {
     }
   }
 
+  static async deleteDispensingRecord(id: string): Promise<void> {
+    const { error } = await supabase
+      .from('dispensing_logs')
+      .delete()
+      .eq('id', id)
+
+    if (error) {
+      console.error('Error deleting dispensing record:', error)
+      throw new Error('Failed to delete dispensing record')
+    }
+  }
+
   // Users
   static async getAllUsers(): Promise<User[]> {
     const { data, error } = await supabase
