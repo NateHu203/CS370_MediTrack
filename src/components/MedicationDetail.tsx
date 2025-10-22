@@ -50,6 +50,7 @@ export function MedicationDetail({
   const [selectedLots, setSelectedLots] = useState<LotSelection[]>([{ lotNumber: '', quantity: 0 }]);
   const [physicianName, setPhysicianName] = useState('');
   const [studentName, setStudentName] = useState('');
+  const [clinicSite, setClinicSite] = useState('');
   const [notes, setNotes] = useState('');
 
   // Lot editing state
@@ -114,7 +115,8 @@ export function MedicationDetail({
         studentName: studentName.trim() || undefined,
         dispensedAt: new Date(),
         indication: '', // Not tracked by client
-        notes: notes.trim() || undefined
+        notes: notes.trim() || undefined,
+        clinicSite: clinicSite.trim() || undefined,
       };
 
       onDispense(record);
@@ -130,6 +132,7 @@ export function MedicationDetail({
     setSelectedLots([{ lotNumber: '', quantity: 0 }]);
     setPhysicianName('');
     setStudentName('');
+    setClinicSite('');
     setNotes('');
   };
 
@@ -399,6 +402,17 @@ export function MedicationDetail({
                           onChange={(e) => setStudentName(e.target.value)}
                         />
                       </div>
+                    </div>
+
+                    {/* Clinic Site */}
+                    <div className="space-y-2">
+                      <Label htmlFor="clinic-site">Clinic Site</Label>
+                      <Input
+                        id="clinic-site"
+                        placeholder="e.g., Bainbridge, Moultrie, etc."
+                        value={clinicSite}
+                        onChange={(e) => setClinicSite(e.target.value)}
+                      />
                     </div>
 
                     {/* Notes */}

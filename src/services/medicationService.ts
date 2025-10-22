@@ -270,7 +270,8 @@ export class MedicationService {
       // Anchor at UTC noon to ensure EST display matches calendar date; fallback to created_at if needed
       dispensedAt,
       indication: record.dose_instructions || '',
-      notes: record.notes || undefined
+      notes: record.notes || undefined,
+      clinicSite: record.clinic_site || undefined
     })}) || []
   }
 
@@ -286,6 +287,7 @@ export class MedicationService {
     if (updates.studentName !== undefined) updateData.student_name = updates.studentName
     if (updates.indication !== undefined) updateData.dose_instructions = updates.indication
     if (updates.notes !== undefined) updateData.notes = updates.notes
+  if (updates.clinicSite !== undefined) updateData.clinic_site = updates.clinicSite
 
   // Supabase stores UTC; keep updated_at in UTC
   updateData.updated_at = new Date().toISOString()
@@ -324,7 +326,8 @@ export class MedicationService {
       // Anchor at UTC noon; fallback if log_date missing
       dispensedAt: data.log_date ? logDateToUTCNoon(data.log_date) : (data.created_at ? new Date(data.created_at) : new Date()),
       indication: data.dose_instructions,
-      notes: data.notes || undefined
+      notes: data.notes || undefined,
+      clinicSite: data.clinic_site || undefined
     }
   }
 
@@ -355,7 +358,8 @@ export class MedicationService {
         physician_name: record.physicianName,
         student_name: record.studentName || null,
         entered_by: enteredBy,
-        notes: record.notes || null
+        notes: record.notes || null,
+        clinic_site: record.clinicSite || null
       })
       .select()
       .single()
@@ -381,7 +385,8 @@ export class MedicationService {
       // Anchor at UTC noon; fallback if log_date missing
       dispensedAt: data.log_date ? logDateToUTCNoon(data.log_date) : (data.created_at ? new Date(data.created_at) : record.dispensedAt),
       indication: record.indication,
-      notes: data.notes || undefined
+      notes: data.notes || undefined,
+      clinicSite: data.clinic_site || record.clinicSite
     }
   }
 
