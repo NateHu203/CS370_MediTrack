@@ -20,7 +20,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
     const handleOnline = () => {
       setIsOnline(true);
       console.log('Connection restored');
-      
+
       // Auto-sync when coming back online if there are pending changes
       if (pendingChanges > 0) {
         handleSync();
@@ -63,13 +63,13 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / (1000 * 60));
-    
+
     if (diffMins < 1) return 'Just now';
     if (diffMins < 60) return `${diffMins}m ago`;
-    
+
     const diffHours = Math.floor(diffMins / 60);
     if (diffHours < 24) return `${diffHours}h ago`;
-    
+
     return date.toLocaleDateString();
   };
 
@@ -88,7 +88,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
                 {isOnline ? 'Online' : 'Offline'}
               </span>
             </div>
-            
+
             <div className="flex items-center gap-2 min-w-0">
               {pendingChanges > 0 && (
                 <Badge variant="secondary" className="flex items-center gap-1 text-xs">
@@ -97,7 +97,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
                   <span className="xs:hidden">{pendingChanges}</span>
                 </Badge>
               )}
-              
+
               {lastSyncTime && (
                 <span className="text-xs sm:text-sm text-muted-foreground truncate">
                   <span className="hidden sm:inline">Last sync: </span>
@@ -106,7 +106,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
               )}
             </div>
           </div>
-          
+
           <div className="flex items-center gap-2 flex-shrink-0">
             {isOnline && pendingChanges > 0 && (
               <Button
@@ -125,7 +125,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
                 <span className="sm:hidden">Sync</span>
               </Button>
             )}
-            
+
             {isOnline && pendingChanges === 0 && (
               <div className="flex items-center text-green-600 text-xs sm:text-sm">
                 <Check className="size-3 sm:size-4 mr-1" />
@@ -135,7 +135,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
             )}
           </div>
         </div>
-        
+
         {!isOnline && (
           <div className="mt-2 text-xs sm:text-sm text-muted-foreground">
             Changes will be saved locally and synced when connection is restored.
