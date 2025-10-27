@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { Medication, InventoryItem, DispensingRecord, User } from '../types/medication';
 import { toESTDateString, logDateToUTCNoon } from '../utils/timezone';
+import { logger } from '../utils/logger';
 
 export class MedicationService {
   // Medications
@@ -13,7 +14,7 @@ export class MedicationService {
       .order('name');
 
     if (medError) {
-      console.error('Error fetching medications:', medError);
+      logger.error('Error fetching medications', medError);
       throw new Error('Failed to fetch medications');
     }
 
@@ -22,15 +23,13 @@ export class MedicationService {
       .from('inventory')
       .select('medication_id, qty_units, updated_at, created_at');
 
-    //console.log('Inventory data:', inventory)
-
     if (invError) {
-      console.error('Error fetching inventory:', invError);
+      logger.error('Error fetching inventory', invError);
     }
 
     // Group inventory by medication_id
     const inventoryMap = new Map<string, { quantity: number; lastUpdated?: string }>();
-    console.log('Total inventory items fetched:', inventory?.length);
+    logger.debug('Total inventory items fetched', { count: inventory?.length });
     inventory?.forEach((inv) => {
       const entry = inventoryMap.get(inv.medication_id) || { quantity: 0, lastUpdated: undefined };
       const qty = inv.qty_units || 0;
@@ -46,10 +45,7 @@ export class MedicationService {
       }
 
       inventoryMap.set(inv.medication_id, entry);
-      // console.log(`Inventory: med_id=${inv.medication_id}, qty=${inv.qty_units}, running_total=${entry.quantity}`)
     });
-
-    // console.log('Inventory map:', Array.from(inventoryMap.entries()))
 
     return (
       medications?.map((med) => {
@@ -61,15 +57,6 @@ export class MedicationService {
           med.updated_at ||
           med.created_at ||
           new Date().toISOString();
-
-        // Debug logging
-        // if (med.name === 'Acetaminophen') {
-        //   console.log('=== ACETAMINOPHEN DEBUG ===')
-        //   console.log('Acetaminophen ID:', med.id)
-        //   console.log('Acetaminophen inventory items:', inventory?.filter(i => i.medication_id === med.id))
-        //   console.log('Acetaminophen total stock from map:', totalStock)
-        //   console.log('Map has this key?', inventoryMap.has(med.id))
-        // }
 
         return {
           id: med.id,
@@ -110,7 +97,7 @@ export class MedicationService {
       .single();
 
     if (error || !data) {
-      console.error('Error creating medication:', error);
+      logger.error('Error creating medication', error);
       throw new Error(error?.message || 'Failed to create medication');
     }
 
@@ -121,7 +108,7 @@ export class MedicationService {
     const { data, error } = await supabase.from('medications').select('*').eq('id', id).single();
 
     if (error) {
-      console.error('Error fetching medication:', error);
+      logger.error('Error fetching medication', error);
       return null;
     }
 
@@ -156,7 +143,7 @@ export class MedicationService {
       .eq('id', medicationId);
 
     if (error) {
-      console.error('Error updating medication stock:', error);
+      logger.error('Error updating medication stock', error);
       throw new Error('Failed to update medication stock');
     }
   }
@@ -170,7 +157,7 @@ export class MedicationService {
       .order('expiration_date');
 
     if (error) {
-      console.error('Error fetching inventory:', error);
+      logger.error('Error fetching inventory', error);
       throw new Error('Failed to fetch inventory');
     }
 
@@ -190,7 +177,7 @@ export class MedicationService {
     const { data, error } = await supabase.from('inventory').select('*').order('expiration_date');
 
     if (error) {
-      console.error('Error fetching all inventory:', error);
+      logger.error('Error fetching all inventory', error);
       throw new Error('Failed to fetch inventory');
     }
 
@@ -222,7 +209,7 @@ export class MedicationService {
       .single();
 
     if (error) {
-      console.error('Error creating inventory item:', error);
+      logger.error('Error creating inventory item', error);
       throw new Error('Failed to create inventory item');
     }
 
@@ -255,7 +242,7 @@ export class MedicationService {
       .single();
 
     if (error) {
-      console.error('Error updating inventory item:', error);
+      logger.error('Error updating inventory item', error);
       throw new Error('Failed to update inventory item');
     }
 
@@ -273,7 +260,7 @@ export class MedicationService {
     const { error } = await supabase.from('inventory').delete().eq('id', id);
 
     if (error) {
-      console.error('Error deleting inventory item:', error);
+      logger.error('Error deleting inventory item', error);
       throw new Error('Failed to delete inventory item');
     }
   }
@@ -311,7 +298,7 @@ export class MedicationService {
       .order('created_at', { ascending: false });
 
     if (error) {
-      console.error('Error fetching dispensing records:', error);
+      logger.error('Error fetching dispensing records', error);
       throw new Error('Failed to fetch dispensing records');
     }
 
@@ -384,7 +371,7 @@ export class MedicationService {
       .single();
 
     if (error) {
-      console.error('Error updating dispensing record:', error);
+      logger.error('Error updating dispensing record', error);
       throw new Error('Failed to update dispensing record');
     }
 
@@ -461,7 +448,7 @@ export class MedicationService {
       .single();
 
     if (error) {
-      console.error('Error creating dispensing record:', error);
+      logger.error('Error creating dispensing record', error);
       throw new Error('Failed to create dispensing record');
     }
 
@@ -498,7 +485,7 @@ export class MedicationService {
     const { data, error } = await supabase.from('users').select('*').order('first_name');
 
     if (error) {
-      console.error('Error fetching users:', error);
+      logger.error('Error fetching users', error);
       throw new Error('Failed to fetch users');
     }
 

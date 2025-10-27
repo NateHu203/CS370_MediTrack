@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 // import { Input } from './ui/input';
 import { Upload, FileSpreadsheet, FileText, AlertTriangle, CheckCircle, X } from 'lucide-react';
+import { logger } from '../utils/logger';
 // dynamic import of parser when needed to avoid loading heavy deps (xlsx/mammoth) upfront
 
 export interface ImportedMedicationRow {
@@ -52,7 +53,7 @@ export function BulkImportDialog({ open, onOpenChange, onImport }: BulkImportDia
       setImportedData(parsed);
       setStep('preview');
     } catch (error) {
-      console.error('Error parsing file:', error);
+      logger.error('Error parsing file', error instanceof Error ? error : new Error(String(error)));
       alert('Failed to parse file. Please check the file format.');
     } finally {
       setIsProcessing(false);

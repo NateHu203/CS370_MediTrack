@@ -3,6 +3,7 @@ import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Card, CardContent } from './ui/card';
 import { Wifi, WifiOff, RefreshCw, Check, AlertCircle } from 'lucide-react';
+import { logger } from '../utils/logger';
 // Temporarily disabled problematic sonner import
 // import { toast } from 'sonner@2.0.3';
 
@@ -19,7 +20,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      console.log('Connection restored');
+      logger.info('Connection restored');
 
       // Auto-sync when coming back online if there are pending changes
       if (pendingChanges > 0) {
@@ -29,7 +30,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
 
     const handleOffline = () => {
       setIsOnline(false);
-      console.log('Connection lost - working offline');
+      logger.info('Connection lost - working offline');
     };
 
     window.addEventListener('online', handleOnline);
@@ -43,7 +44,7 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
 
   const handleSync = async () => {
     if (!isOnline) {
-      console.log('Cannot sync while offline');
+      logger.warn('Cannot sync while offline');
       return;
     }
 
@@ -51,9 +52,9 @@ export function OfflineSync({ pendingChanges, onSync }: OfflineSyncProps) {
     try {
       await onSync();
       setLastSyncTime(new Date());
-      console.log('Data synced successfully');
+      logger.info('Data synced successfully');
     } catch (error) {
-      console.log('Sync failed - will retry automatically');
+      logger.warn('Sync failed - will retry automatically', error);
     } finally {
       setIsSyncing(false);
     }

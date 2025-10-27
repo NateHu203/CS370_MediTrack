@@ -1,7 +1,7 @@
 import { supabase } from '../lib/supabase';
 import type { Medication, DispensingRecord } from '../types/medication';
 import { OfflineStore, type PendingDispense, type PendingLot } from '../utils/offlineStore';
-
+import { logger } from '../utils/logger';
 import { toESTDateString } from '../utils/timezone';
 import { MedicationService } from './medicationService';
 
@@ -60,7 +60,7 @@ export class SyncService {
           );
           await OfflineStore.updateMedicationStock(medId, total);
         } catch (e) {
-          console.warn('Realtime inventory refresh failed', e);
+          logger.warn('Realtime inventory refresh failed', e);
         }
       },
     );
@@ -121,7 +121,7 @@ export class SyncService {
         await OfflineStore.removePendingDispense(pending.id);
         processed++;
       } catch (e) {
-        console.error('Failed to sync pending dispense', pending, e);
+        logger.error('Failed to sync pending dispense', e instanceof Error ? e : new Error(String(e)));
         failed++;
       }
     }
@@ -133,7 +133,7 @@ export class SyncService {
         await OfflineStore.removePendingLot(pending.id);
         processed++;
       } catch (e) {
-        console.error('Failed to sync pending lot', pending, e);
+        logger.error('Failed to sync pending lot', e instanceof Error ? e : new Error(String(e)));
         failed++;
       }
     }
@@ -180,7 +180,7 @@ export class SyncService {
             .update({ qty_units: newQty })
             .eq('id', lot.id);
           if (!updErr) return; // Fully handled
-          console.warn('Inventory update warning (lot)', updErr);
+          logger.warn('Inventory update warning (lot)', updErr);
         }
       }
 
@@ -203,7 +203,7 @@ export class SyncService {
         if (!updErr) remaining -= take;
       }
     } catch (e) {
-      console.warn('Inventory decrement failed (server)', e);
+      logger.warn('Inventory decrement failed (server)', e);
     }
   }
 
