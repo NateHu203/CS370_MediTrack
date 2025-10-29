@@ -19,6 +19,7 @@ import { logger } from './utils/logger';
 
 export default function App() {
   const { user, isLoading, signOut } = useAuth();
+  const isAuthenticated = Boolean(user);
   const [currentView, setCurrentView] = useState<'formulary' | 'detail'>('formulary');
   const [selectedMedication, setSelectedMedication] = useState<Medication | null>(null);
   const [medications, setMedications] = useState<Medication[]>([]);
@@ -32,6 +33,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<DispensingRecord | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Initialize currentUser when authentication completes
   useEffect(() => {
@@ -43,65 +45,102 @@ export default function App() {
         initials: user.email?.substring(0, 2).toUpperCase() || 'US'
       };
       setCurrentUser(defaultUser);
+    } else if (!user && currentUser) {
+      setCurrentUser(null);
     }
   }, [user, currentUser]);
 
+  useEffect(() => {
+    if (user) {
+      setShowAuthModal(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) {
+      setCurrentView('formulary');
+      setSelectedMedication(null);
+      setActiveTab('formulary');
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setActiveTab('formulary');
+    }
+  }, [isAuthenticated]);
+
   // Load medications when user is authenticated
   useEffect(() => {
-    if (user && !isLoading) {
-      loadInitialData();
+    if (!isLoading) {
+      loadInitialData(isAuthenticated);
     }
-  }, [user, isLoading]);
+  }, [user, isLoading, isAuthenticated]);
 
-  const loadInitialData = async () => {
+  const loadInitialData = async (authenticated: boolean) => {
     try {
       setIsLoadingData(true);
       setError(null);
-      
-      console.log('🔄 Loading all data...');
-      
+
+      console.log(`🔄 Loading ${authenticated ? 'authenticated' : 'public'} data...`);
+
       let medicationsData: Medication[] = [];
       let dispensingData: DispensingRecord[] = [];
       let inventoryData: InventoryItem[] = [];
       let usersData: UserType[] = [];
 
+      if (!authenticated) {
+        syncService.stopRealtime();
+      }
+
       if (navigator.onLine) {
-        // Online: fetch fresh data and start realtime sync
-        try {
-          [medicationsData, dispensingData, inventoryData, usersData] = await Promise.all([
-            MedicationService.getAllMedications(),
-            MedicationService.getAllDispensingRecords(),
-            MedicationService.getAllInventory(),
-            MedicationService.getAllUsers(),
-          ]);
-          syncService.startMedicationsRealtime();
-        } catch (err) {
-          console.warn('Online fetch failed, trying offline cache:', err);
-          // Fallback to offline data
-          medicationsData = await OfflineStore.getAllMedications();
-          dispensingData = [];
-          inventoryData = [];
-          usersData = [];
+        if (authenticated) {
+          try {
+            [medicationsData, dispensingData, inventoryData, usersData] = await Promise.all([
+              MedicationService.getAllMedications(),
+              MedicationService.getAllDispensingRecords(),
+              MedicationService.getAllInventory(),
+              MedicationService.getAllUsers(),
+            ]);
+            syncService.startMedicationsRealtime();
+          } catch (err) {
+            console.warn('Online fetch failed, trying offline cache:', err);
+            medicationsData = await OfflineStore.getAllMedications();
+            dispensingData = [];
+            inventoryData = [];
+            usersData = [];
+          }
+        } else {
+          try {
+            [medicationsData, inventoryData] = await Promise.all([
+              MedicationService.getAllMedications(),
+              MedicationService.getAllInventory(),
+            ]);
+          } catch (err) {
+            console.warn('Public data fetch failed, trying offline cache:', err);
+            medicationsData = await OfflineStore.getAllMedications();
+            inventoryData = [];
+          }
         }
       } else {
-        // Offline: use cached data
         medicationsData = await OfflineStore.getAllMedications();
-        dispensingData = [];
         inventoryData = [];
+        dispensingData = [];
         usersData = [];
       }
-      
+
       setMedications(medicationsData);
-      setDispensingRecords(dispensingData);
+      setDispensingRecords(authenticated ? dispensingData : []);
       setInventory(inventoryData);
-      setUsers(usersData);
+      setUsers(authenticated ? usersData : []);
       setPendingChanges(0);
-      
-      logger.info('All data loaded successfully', { 
+
+      logger.info('All data loaded successfully', {
+        mode: authenticated ? 'authenticated' : 'public',
         medications: medicationsData.length,
         dispensingRecords: dispensingData.length,
         inventory: inventoryData.length,
-        users: usersData.length
+        users: usersData.length,
       });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to load data';
@@ -312,27 +351,10 @@ export default function App() {
     }
   };
 
-  const handleDeleteMedication = async (medicationId: string) => {
-    try {
-      if (navigator.onLine) {
-        await MedicationService.deleteMedication(medicationId);
-        // Remove medication from local state
-        setMedications(prev => prev.filter(med => med.id !== medicationId));
-        // Remove all inventory for this medication
-        setInventory(prev => prev.filter(inv => inv.medicationId !== medicationId));
-      } else {
-        setPendingChanges(prev => prev + 1);
-      }
-    } catch (err) {
-      console.error('Error deleting medication:', err);
-      throw err;
-    }
-  };
-
   const handleSync = async () => {
     try {
       // Simple sync: just reload data
-      await loadInitialData();
+      await loadInitialData(isAuthenticated);
       setPendingChanges(0);
     } catch (err) {
       console.error('Sync failed:', err);
@@ -351,40 +373,63 @@ export default function App() {
     );
   }
 
-  // Show login page if not authenticated
-  if (!user) {
-    return <AuthenticationPage />;
+  if (!isAuthenticated && showAuthModal) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col">
+        <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+          <div className="container mx-auto px-4 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="size-8 bg-primary rounded-lg flex items-center justify-center">
+                <Pill className="size-4 text-primary-foreground" />
+              </div>
+              <h1 className="text-lg font-semibold">EFWP Formulary</h1>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => setShowAuthModal(false)}>
+              Back to formulary
+            </Button>
+          </div>
+        </header>
+        <main className="flex-1">
+          <AuthenticationPage />
+        </main>
+      </div>
+    );
   }
 
   // Show error if data loading failed
   if (error) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="text-center max-w-md">
-          <div className="text-destructive mb-4">⚠️ Error Loading Data</div>
-          <p className="text-muted-foreground mb-4">{error}</p>
-          <Button onClick={loadInitialData} variant="outline">
+        <div className="text-center max-w-md space-y-4">
+          <div className="text-destructive">⚠️ Error Loading Data</div>
+          <p className="text-muted-foreground">{error}</p>
+          <Button onClick={() => loadInitialData(isAuthenticated)} variant="outline">
             Try Again
           </Button>
+          {!isAuthenticated && (
+            <Button onClick={() => setShowAuthModal(true)}>Log In</Button>
+          )}
         </div>
       </div>
     );
   }
 
   // Show detail view if medication is selected
-  if (currentView === 'detail' && selectedMedication && currentUser) {
+  if (currentView === 'detail' && selectedMedication) {
     return (
       <MedicationDetail
         medication={selectedMedication}
         alternatives={getAlternatives(selectedMedication)}
         inventory={inventory}
-        currentUser={currentUser}
+        currentUser={currentUser ?? undefined}
+        isReadOnly={!isAuthenticated}
         onBack={handleBackToFormulary}
-        onDispense={handleDispense}
+        onDispense={isAuthenticated ? handleDispense : undefined}
         onSelectAlternative={handleMedicationSelect}
-        onAddLot={handleAddLot}
-        onUpdateLot={handleUpdateLot}
-        onDeleteLot={handleDeleteLot}
+        onAddLot={isAuthenticated ? handleAddLot : undefined}
+        onUpdateLot={isAuthenticated ? handleUpdateLot : undefined}
+        onDeleteLot={isAuthenticated ? handleDeleteLot : undefined}
+        onRequireAuth={() => setShowAuthModal(true)}
       />
     );
   }
@@ -402,65 +447,81 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-lg font-semibold">EFWP Formulary</h1>
+              {!isAuthenticated && (
+                <p className="text-xs text-muted-foreground">Viewing limited access</p>
+              )}
             </div>
           </div>
 
           {/* User Menu */}
           <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground hidden sm:block">
-              {user.email}
-            </span>
-            
-            {/* Mobile Menu */}
-            <Sheet>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="sm" className="sm:hidden">
-                  <Menu className="size-4" />
-                </Button>
-              </SheetTrigger>
-              <SheetContent>
-                <SheetHeader>
-                  <SheetTitle className="flex items-center gap-2">
-                    <User className="size-4" />
-                    Account
-                  </SheetTitle>
-                </SheetHeader>
-                <div className="mt-6 space-y-4">
-                  <div className="text-sm text-muted-foreground">
-                    Signed in as: {user.email}
-                  </div>
-                  <Button 
-                    onClick={() => signOut()} 
-                    variant="outline"
-                    className="w-full flex items-center gap-2"
-                  >
-                    <LogOut className="size-4" />
-                    Sign Out
-                  </Button>
-                </div>
-              </SheetContent>
-            </Sheet>
+            {isAuthenticated ? (
+              <>
+                <span className="text-sm text-muted-foreground hidden sm:block">
+                  {user?.email}
+                </span>
 
-            {/* Desktop Sign Out */}
-            <Button 
-              onClick={() => signOut()} 
-              variant="ghost" 
-              size="sm"
-              className="hidden sm:flex items-center gap-2"
-            >
-              <LogOut className="size-4" />
-              Sign Out
-            </Button>
+                {/* Mobile Menu */}
+                <Sheet>
+                  <SheetTrigger asChild>
+                    <Button variant="ghost" size="sm" className="sm:hidden">
+                      <Menu className="size-4" />
+                    </Button>
+                  </SheetTrigger>
+                  <SheetContent>
+                    <SheetHeader>
+                      <SheetTitle className="flex items-center gap-2">
+                        <User className="size-4" />
+                        Account
+                      </SheetTitle>
+                    </SheetHeader>
+                    <div className="mt-6 space-y-4">
+                      <div className="text-sm text-muted-foreground">
+                        Signed in as: {user?.email}
+                      </div>
+                      <Button
+                        onClick={() => signOut()}
+                        variant="outline"
+                        className="w-full flex items-center gap-2"
+                      >
+                        <LogOut className="size-4" />
+                        Sign Out
+                      </Button>
+                    </div>
+                  </SheetContent>
+                </Sheet>
+
+                {/* Desktop Sign Out */}
+                <Button
+                  onClick={() => signOut()}
+                  variant="ghost"
+                  size="sm"
+                  className="hidden sm:flex items-center gap-2"
+                >
+                  <LogOut className="size-4" />
+                  Sign Out
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" onClick={() => setShowAuthModal(true)}>
+                Log In
+              </Button>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="container mx-auto p-4">
-        {/* Offline Sync Status */}
-        <div className="mb-4">
+      <main className="container mx-auto p-4 space-y-4">
+        {!isAuthenticated && (
+          <div className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
+            Browse medications and inventory details. Log in to dispense or manage stock.
+          </div>
+        )}
+
+        {isAuthenticated && (
           <OfflineSync pendingChanges={pendingChanges} onSync={handleSync} />
-        </div>
+        )}
 
         {isLoadingData ? (
           <div className="text-center py-8">
@@ -469,19 +530,23 @@ export default function App() {
           </div>
         ) : (
           <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-            <TabsList className="grid w-full grid-cols-3">
+            <TabsList className={`grid w-full ${isAuthenticated ? 'grid-cols-3' : 'grid-cols-1'}`}>
               <TabsTrigger value="formulary" className="flex items-center gap-2">
                 <Pill className="size-4" />
                 <span className="hidden sm:inline">Formulary</span>
               </TabsTrigger>
-              <TabsTrigger value="dispensing" className="flex items-center gap-2">
-                <ClipboardList className="size-4" />
-                <span className="hidden sm:inline">Dispensing</span>
-              </TabsTrigger>
-              <TabsTrigger value="inventory" className="flex items-center gap-2">
-                <Package className="size-4" />
-                <span className="hidden sm:inline">Inventory</span>
-              </TabsTrigger>
+              {isAuthenticated && (
+                <>
+                  <TabsTrigger value="dispensing" className="flex items-center gap-2">
+                    <ClipboardList className="size-4" />
+                    <span className="hidden sm:inline">Dispensing</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="inventory" className="flex items-center gap-2">
+                    <Package className="size-4" />
+                    <span className="hidden sm:inline">Inventory</span>
+                  </TabsTrigger>
+                </>
+              )}
             </TabsList>
 
             <TabsContent value="formulary" className="space-y-4">
@@ -491,45 +556,50 @@ export default function App() {
               />
             </TabsContent>
 
-            <TabsContent value="dispensing" className="space-y-4">
-              <DispensingLog
-                records={dispensingRecords}
-                onEditRecord={handleEditDispensingRecord}
-              />
-            </TabsContent>
+            {isAuthenticated && (
+              <>
+                <TabsContent value="dispensing" className="space-y-4">
+                  <DispensingLog
+                    records={dispensingRecords}
+                    onEditRecord={handleEditDispensingRecord}
+                  />
+                </TabsContent>
 
-            <TabsContent value="inventory" className="space-y-4">
-              {currentUser ? (
-                <StockManagement
-                  medications={medications}
-                  inventory={inventory}
-                  currentUser={currentUser}
-                  onUpdateLot={handleUpdateLotWithReason}
-                  onAddLot={handleAddLot}
-                  onDeleteMedication={handleDeleteMedication}
-                />
-              ) : (
-                <div className="text-center py-8">
-                  <div className="animate-pulse">Loading user data...</div>
-                </div>
-              )}
-            </TabsContent>
+                <TabsContent value="inventory" className="space-y-4">
+                  {currentUser ? (
+                    <StockManagement
+                      medications={medications}
+                      inventory={inventory}
+                      currentUser={currentUser}
+                      onUpdateLot={handleUpdateLotWithReason}
+                      onAddLot={handleAddLot}
+                    />
+                  ) : (
+                    <div className="text-center py-8">
+                      <div className="animate-pulse">Loading user data...</div>
+                    </div>
+                  )}
+                </TabsContent>
+              </>
+            )}
           </Tabs>
         )}
       </main>
 
       {/* Edit Dispensing Record Dialog */}
-      <EditDispensingRecordDialog
-        record={editingRecord}
-        open={isEditDialogOpen}
-        onOpenChange={(open) => {
-          setIsEditDialogOpen(open);
-          if (!open) {
-            setEditingRecord(null);
-          }
-        }}
-        onSave={handleUpdateDispensingRecord}
-      />
+      {isAuthenticated && (
+        <EditDispensingRecordDialog
+          record={editingRecord}
+          open={isEditDialogOpen}
+          onOpenChange={(open) => {
+            setIsEditDialogOpen(open);
+            if (!open) {
+              setEditingRecord(null);
+            }
+          }}
+          onSave={handleUpdateDispensingRecord}
+        />
+      )}
     </div>
   );
 }
