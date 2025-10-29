@@ -93,32 +93,25 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const signIn = async (email: string, password: string) => {
     console.log('🔷 Fast sign-in starting for:', email);
-    setIsLoading(true);
-    
     try {
-      // Just do the basic Supabase sign-in, let auth listener handle the rest
-      const { data, error } = await supabase.auth.signInWithPassword({
+      const { error } = await supabase.auth.signInWithPassword({
         email,
         password
       });
-      
+
       if (error) {
         throw error;
       }
-      
+
       console.log('🔷 Sign-in successful, auth listener will handle state');
-      // Don't set state here - let the auth state listener handle it
-      
     } catch (error) {
-      console.error('🔷 Sign-in failed:', error);
-      setIsLoading(false); // Only set loading false on error
+      console.error('🔷 AuthContext: Sign-in failed:', error);
       throw error;
     }
   };
 
   const signUp = async (data: RegistrationData) => {
     console.log('🟦 AuthContext.signUp called', { email: data.email });
-    setIsLoading(true);
     try {
       console.log('🟦 Calling AuthService.signUp...');
       await AuthService.signUp(data);
@@ -129,7 +122,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
       logger.error('Registration failed', error instanceof Error ? error : new Error(String(error)));
       throw error;
     } finally {
-      setIsLoading(false);
       console.log('🟦 AuthContext.signUp completed');
     }
   };
