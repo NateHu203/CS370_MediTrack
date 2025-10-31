@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -86,6 +86,11 @@ export function MedicationDetail({
   const [lotExpiration, setLotExpiration] = useState('');
 
   const readOnly = isReadOnly || !currentUser;
+  useEffect(() => {
+    if (!readOnly && currentUser?.name && !studentName) {
+      setStudentName(currentUser.name);
+    }
+  }, [currentUser?.name, readOnly, studentName]);
   const medicationInventory = inventory.filter((inv) => inv.medicationId === medication.id);
   const availableLots = medicationInventory.filter((inv) => !inv.isExpired && inv.quantity > 0);
 

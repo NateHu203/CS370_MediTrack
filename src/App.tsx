@@ -1,15 +1,16 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from './contexts/AuthContext';
 import { AuthenticationPage } from './components/auth/AuthenticationPage';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
 import { FormularyView } from './components/FormularyView';
 import { MedicationDetail } from './components/MedicationDetail';
 import { DispensingLog } from './components/DispensingLog';
 import { EditDispensingRecordDialog } from './components/EditDispensingRecordDialog';
 import { StockManagement } from './components/StockManagement';
 import { OfflineSync } from './components/OfflineSync';
+import { ProfilePage } from './components/auth/ProfilePage';
 import { Button } from './components/ui/button';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './components/ui/sheet';
+import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs';
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './components/ui/sheet';
 import { Pill, ClipboardList, Package, Menu, LogOut, User } from 'lucide-react';
 import { Medication, DispensingRecord, InventoryItem, User as UserType } from './types/medication';
 import { MedicationService } from './services/medicationService';
@@ -17,9 +18,10 @@ import { syncService } from './services/syncService';
 import { OfflineStore } from './utils/offlineStore';
 import { logger } from './utils/logger';
 
+type AppSection = 'formulary' | 'dispensing' | 'inventory' | 'profile';
+
 export default function App() {
-  const { user, isLoading, signOut } = useAuth();
-  const isAuthenticated = Boolean(user);
+  const { user, profile, isLoading, signOut, isAuthenticated } = useAuth();
   const [currentView, setCurrentView] = useState<'formulary' | 'detail'>('formulary');
   const [selectedMedication, setSelectedMedication] = useState<Medication | null>(null);
   const [medications, setMedications] = useState<Medication[]>([]);
@@ -28,27 +30,40 @@ export default function App() {
   const [users, setUsers] = useState<UserType[]>([]);
   const [currentUser, setCurrentUser] = useState<UserType | null>(null);
   const [pendingChanges, setPendingChanges] = useState(0);
-  const [activeTab, setActiveTab] = useState('formulary');
+  const [activeSection, setActiveSection] = useState<AppSection>('formulary');
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<DispensingRecord | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [lastLoadedMode, setLastLoadedMode] = useState<'authenticated' | 'public' | null>(null);
 
   // Initialize currentUser when authentication completes
   useEffect(() => {
-    if (user && !currentUser) {
-      const defaultUser: UserType = {
-        id: user.id,
-        name: user.email?.split('@')[0] || 'User',
-        role: 'pharmacy_staff', // Default to pharmacy_staff for now
-        initials: user.email?.substring(0, 2).toUpperCase() || 'US'
+    if (profile) {
+      const firstInitial = profile.firstName?.charAt(0)?.toUpperCase() ?? '';
+      const lastInitial = profile.lastName?.charAt(0)?.toUpperCase() ?? '';
+      const displayName = `${profile.firstName ?? ''} ${profile.lastName ?? ''}`.trim() || user?.email || 'User';
+
+      const formattedUser: UserType = {
+        id: profile.id,
+        name: displayName,
+        role: 'pharmacy_staff',
+        initials: `${firstInitial}${lastInitial}` || (user?.email?.substring(0, 2).toUpperCase() ?? 'US'),
       };
-      setCurrentUser(defaultUser);
+      setCurrentUser(formattedUser);
+    } else if (user && !profile) {
+      const fallbackName = user.email?.split('@')[0] || 'User';
+      setCurrentUser({
+        id: user.id,
+        name: fallbackName,
+        role: 'pharmacy_staff',
+        initials: fallbackName.substring(0, 2).toUpperCase() || 'US',
+      });
     } else if (!user && currentUser) {
       setCurrentUser(null);
     }
-  }, [user, currentUser]);
+  }, [user, profile]);
 
   useEffect(() => {
     if (user) {
@@ -60,29 +75,41 @@ export default function App() {
     if (!user) {
       setCurrentView('formulary');
       setSelectedMedication(null);
-      setActiveTab('formulary');
+      setActiveSection('formulary');
     }
   }, [user]);
 
   useEffect(() => {
     if (!isAuthenticated) {
-      setActiveTab('formulary');
+      setActiveSection('formulary');
     }
   }, [isAuthenticated]);
 
   // Load medications when user is authenticated
   useEffect(() => {
-    if (!isLoading) {
-      loadInitialData(isAuthenticated);
+    if (isLoading) {
+      return;
     }
-  }, [user, isLoading, isAuthenticated]);
 
-  const loadInitialData = async (authenticated: boolean) => {
+    const desiredMode = isAuthenticated ? 'authenticated' : 'public';
+    if (lastLoadedMode === desiredMode) {
+      return;
+    }
+
+    void loadInitialData(isAuthenticated);
+  }, [isLoading, isAuthenticated, lastLoadedMode]);
+
+  const loadInitialData = async (authenticated: boolean, force = false) => {
     try {
+      const mode = authenticated ? 'authenticated' : 'public';
+      if (!force && lastLoadedMode === mode) {
+        return;
+      }
+
       setIsLoadingData(true);
       setError(null);
 
-      console.log(`🔄 Loading ${authenticated ? 'authenticated' : 'public'} data...`);
+      console.log(`🔄 Loading ${mode} data...`);
 
       let medicationsData: Medication[] = [];
       let dispensingData: DispensingRecord[] = [];
@@ -134,9 +161,10 @@ export default function App() {
       setInventory(inventoryData);
       setUsers(authenticated ? usersData : []);
       setPendingChanges(0);
+      setLastLoadedMode(mode);
 
       logger.info('All data loaded successfully', {
-        mode: authenticated ? 'authenticated' : 'public',
+        mode,
         medications: medicationsData.length,
         dispensingRecords: dispensingData.length,
         inventory: inventoryData.length,
@@ -159,6 +187,7 @@ export default function App() {
   const handleBackToFormulary = () => {
     setCurrentView('formulary');
     setSelectedMedication(null);
+    setActiveSection('formulary');
   };
 
   const getAlternatives = (medication: Medication): Medication[] => {
@@ -354,11 +383,37 @@ export default function App() {
   const handleSync = async () => {
     try {
       // Simple sync: just reload data
-      await loadInitialData(isAuthenticated);
+      await loadInitialData(isAuthenticated, true);
       setPendingChanges(0);
     } catch (err) {
       console.error('Sync failed:', err);
     }
+  };
+
+  const navigationSections: Array<{
+    key: Exclude<AppSection, 'profile'>;
+    label: string;
+    icon: typeof Pill;
+    requiresAuth?: boolean;
+  }> = [
+    { key: 'formulary', label: 'Formulary', icon: Pill },
+    { key: 'dispensing', label: 'Dispensing Log', icon: ClipboardList, requiresAuth: true },
+    { key: 'inventory', label: 'Inventory', icon: Package, requiresAuth: true },
+  ];
+
+  const tabValue = navigationSections.some(({ key }) => key === activeSection)
+    ? activeSection
+    : 'formulary';
+
+  const handleSectionChange = (section: AppSection) => {
+    if (!isAuthenticated && section !== 'formulary') {
+      setShowAuthModal(true);
+      return;
+    }
+
+    setActiveSection(section);
+    setCurrentView('formulary');
+    setSelectedMedication(null);
   };
 
   // Show loading screen while checking authentication
@@ -403,7 +458,7 @@ export default function App() {
         <div className="text-center max-w-md space-y-4">
           <div className="text-destructive">⚠️ Error Loading Data</div>
           <p className="text-muted-foreground">{error}</p>
-          <Button onClick={() => loadInitialData(isAuthenticated)} variant="outline">
+          <Button onClick={() => loadInitialData(isAuthenticated, true)} variant="outline">
             Try Again
           </Button>
           {!isAuthenticated && (
@@ -434,12 +489,12 @@ export default function App() {
     );
   }
 
-  // Show main app with tabs
+  // Show main app layout
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50">
-        <div className="container mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="container mx-auto px-4 py-3 flex items-center justify-between gap-4">
           {/* Logo */}
           <div className="flex items-center gap-2">
             <div className="size-8 bg-primary rounded-lg flex items-center justify-center">
@@ -455,10 +510,22 @@ export default function App() {
 
           {/* User Menu */}
           <div className="flex items-center gap-2">
-            {isAuthenticated ? (
+            {isAuthenticated && (
+              <Button
+                variant={activeSection === 'profile' ? 'secondary' : 'outline'}
+                size="sm"
+                className="hidden sm:flex items-center gap-2"
+                onClick={() => handleSectionChange('profile')}
+              >
+                <User className="size-4" />
+                <span className="hidden md:inline">Profile</span>
+              </Button>
+            )}
+
+            {user ? (
               <>
-                <span className="text-sm text-muted-foreground hidden sm:block">
-                  {user?.email}
+                <span className="text-sm text-muted-foreground hidden lg:block">
+                  {user.email}
                 </span>
 
                 {/* Mobile Menu */}
@@ -468,25 +535,67 @@ export default function App() {
                       <Menu className="size-4" />
                     </Button>
                   </SheetTrigger>
-                  <SheetContent>
-                    <SheetHeader>
+                  <SheetContent className="gap-0">
+                    <SheetHeader className="pb-2">
                       <SheetTitle className="flex items-center gap-2">
                         <User className="size-4" />
                         Account
                       </SheetTitle>
                     </SheetHeader>
-                    <div className="mt-6 space-y-4">
-                      <div className="text-sm text-muted-foreground">
-                        Signed in as: {user?.email}
+                    <div className="flex-1 overflow-y-auto px-4 pb-6 space-y-6">
+                      <div>
+                        <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">
+                          Navigate
+                        </p>
+                        <div className="grid gap-2">
+                          {navigationSections.map(({ key, label, icon: Icon, requiresAuth }) => {
+                            const isActive = activeSection === key;
+                            const isRestricted = requiresAuth && !isAuthenticated;
+
+                            return (
+                              <SheetClose asChild key={key}>
+                                <Button
+                                  variant={isActive ? 'secondary' : 'ghost'}
+                                  size="sm"
+                                  className={`justify-start gap-2 ${isRestricted ? 'opacity-70' : ''}`}
+                                  onClick={() => handleSectionChange(key)}
+                                  title={isRestricted ? 'Log in to access this area' : undefined}
+                                >
+                                  <Icon className="size-4" />
+                                  {label}
+                                </Button>
+                              </SheetClose>
+                            );
+                          })}
+                          <SheetClose asChild>
+                            <Button
+                              variant={activeSection === 'profile' ? 'secondary' : 'ghost'}
+                              size="sm"
+                              className="justify-start gap-2"
+                              onClick={() => handleSectionChange('profile')}
+                            >
+                              <User className="size-4" />
+                              Profile
+                            </Button>
+                          </SheetClose>
+                        </div>
                       </div>
-                      <Button
-                        onClick={() => signOut()}
-                        variant="outline"
-                        className="w-full flex items-center gap-2"
-                      >
-                        <LogOut className="size-4" />
-                        Sign Out
-                      </Button>
+
+                      <div className="space-y-4">
+                        <div className="text-sm text-muted-foreground">
+                          Signed in as: {user.email}
+                        </div>
+                        <SheetClose asChild>
+                          <Button
+                            onClick={() => signOut()}
+                            variant="outline"
+                            className="w-full flex items-center gap-2"
+                          >
+                            <LogOut className="size-4" />
+                            Sign Out
+                          </Button>
+                        </SheetClose>
+                      </div>
                     </div>
                   </SheetContent>
                 </Sheet>
@@ -519,70 +628,73 @@ export default function App() {
           </div>
         )}
 
-        {isAuthenticated && (
+        <Tabs
+          value={tabValue}
+          onValueChange={(value) => handleSectionChange(value as AppSection)}
+          className="w-full"
+        >
+          <TabsList className="grid w-full grid-cols-3">
+            {navigationSections.map(({ key, label, icon: Icon, requiresAuth }) => {
+              const isRestricted = requiresAuth && !isAuthenticated;
+
+              return (
+                <TabsTrigger
+                  key={key}
+                  value={key}
+                  className={`flex items-center gap-2 ${isRestricted ? 'opacity-70' : ''}`}
+                  title={isRestricted ? 'Log in to access this area' : undefined}
+                >
+                  <Icon className="size-4" />
+                  <span>{label}</span>
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
+
+        {isAuthenticated && activeSection !== 'profile' && (
           <OfflineSync pendingChanges={pendingChanges} onSync={handleSync} />
         )}
 
-        {isLoadingData ? (
+        {isLoadingData && activeSection !== 'profile' ? (
           <div className="text-center py-8">
             <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto mb-4"></div>
-            <p className="text-muted-foreground">Loading medications...</p>
+            <p className="text-muted-foreground">Loading data...</p>
           </div>
         ) : (
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-            <TabsList className={`grid w-full ${isAuthenticated ? 'grid-cols-3' : 'grid-cols-1'}`}>
-              <TabsTrigger value="formulary" className="flex items-center gap-2">
-                <Pill className="size-4" />
-                <span className="hidden sm:inline">Formulary</span>
-              </TabsTrigger>
-              {isAuthenticated && (
-                <>
-                  <TabsTrigger value="dispensing" className="flex items-center gap-2">
-                    <ClipboardList className="size-4" />
-                    <span className="hidden sm:inline">Dispensing</span>
-                  </TabsTrigger>
-                  <TabsTrigger value="inventory" className="flex items-center gap-2">
-                    <Package className="size-4" />
-                    <span className="hidden sm:inline">Inventory</span>
-                  </TabsTrigger>
-                </>
-              )}
-            </TabsList>
-
-            <TabsContent value="formulary" className="space-y-4">
+          <div className="space-y-4">
+            {activeSection === 'formulary' && (
               <FormularyView
                 medications={medications}
                 onMedicationSelect={handleMedicationSelect}
               />
-            </TabsContent>
-
-            {isAuthenticated && (
-              <>
-                <TabsContent value="dispensing" className="space-y-4">
-                  <DispensingLog
-                    records={dispensingRecords}
-                    onEditRecord={handleEditDispensingRecord}
-                  />
-                </TabsContent>
-
-                <TabsContent value="inventory" className="space-y-4">
-                  {currentUser ? (
-                    <StockManagement
-                      medications={medications}
-                      inventory={inventory}
-                      currentUser={currentUser}
-                      onUpdateLot={handleUpdateLotWithReason}
-                      onAddLot={handleAddLot}
-                    />
-                  ) : (
-                    <div className="text-center py-8">
-                      <div className="animate-pulse">Loading user data...</div>
-                    </div>
-                  )}
-                </TabsContent>
-              </>
             )}
-          </Tabs>
+
+            {activeSection === 'dispensing' && isAuthenticated && (
+              <DispensingLog
+                records={dispensingRecords}
+                onEditRecord={handleEditDispensingRecord}
+              />
+            )}
+
+            {activeSection === 'inventory' && isAuthenticated && (
+              currentUser ? (
+                <StockManagement
+                  medications={medications}
+                  inventory={inventory}
+                  currentUser={currentUser}
+                  onUpdateLot={handleUpdateLotWithReason}
+                  onAddLot={handleAddLot}
+                />
+              ) : (
+                <div className="text-center py-8">
+                  <div className="animate-pulse">Loading user data...</div>
+                </div>
+              )
+            )}
+
+            {activeSection === 'profile' && isAuthenticated && <ProfilePage />}
+          </div>
         )}
       </main>
 
