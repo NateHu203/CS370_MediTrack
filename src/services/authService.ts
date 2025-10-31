@@ -3,6 +3,52 @@ import { logger } from '../utils/logger';
 import type { AuthUser, UserProfile, RegistrationData, InvitationCode } from '../types/auth';
 
 export class AuthService {
+  private static getFunctionsBasePath(): string {
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+    if (!supabaseUrl) {
+      throw new Error('Missing Supabase configuration');
+    }
+    return `${supabaseUrl}/functions/v1/server/make-server-be81afe8`;
+  }
+
+  private static async callAdminFunction<T>(endpoint: string, body: Record<string, unknown>): Promise<T> {
+    const session = await this.getSession();
+    const accessToken = session?.access_token;
+
+    if (!accessToken) {
+      throw new Error('You must be signed in to perform this action');
+    }
+
+    const url = `${this.getFunctionsBasePath()}${endpoint}`;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify(body),
+    });
+
+    const text = await response.text();
+    let payload: any = null;
+
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch (parseError) {
+        logger.warn('Failed to parse admin function response', parseError instanceof Error ? parseError : new Error(String(parseError)));
+      }
+    }
+
+    if (!response.ok) {
+      const message = payload?.error ?? 'Admin request failed';
+      throw new Error(message);
+    }
+
+    return payload as T;
+  }
+
   /**
    * Sign in with email and password - simplified for performance
    */
@@ -499,47 +545,69 @@ export class AuthService {
    */
   static async rejectUser(userId: string): Promise<void> {
     try {
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      if (!supabaseUrl) {
-        throw new Error('Missing Supabase configuration');
-      }
-
-      const session = await this.getSession();
-      const accessToken = session?.access_token;
-
-      if (!accessToken) {
-        throw new Error('You must be signed in to reject users');
-      }
-
-      const response = await fetch(
-        `${supabaseUrl}/functions/v1/server/make-server-be81afe8/admin/reject-user`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({ userId }),
-        },
-      );
-
-      if (!response.ok) {
-        let message = 'Failed to reject user';
-        try {
-          const payload = await response.json();
-          if (payload?.error) {
-            message = payload.error;
-          }
-        } catch (parseError) {
-          logger.warn('Failed to parse reject user error response', parseError as Error);
-        }
-
-        throw new Error(message);
-      }
-
+      await this.callAdminFunction<{ success: boolean }>('/admin/reject-user', { userId });
       logger.info('User rejected and auth removed', { userId });
     } catch (error) {
       logger.error('Reject user error', error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+  }
+
+  /**
+   * Admin: Update another user's profile fields
+   */
+  static async adminUpdateUser(
+    userId: string,
+    updates: Pick<Partial<UserProfile>, 'role' | 'isApproved'>,
+  ): Promise<UserProfile> {
+    try {
+      const payload: Record<string, unknown> = {};
+
+      if (updates.role) {
+        payload.role = updates.role;
+      }
+
+      if (typeof updates.isApproved === 'boolean') {
+        payload.isApproved = updates.isApproved;
+      }
+
+      if (Object.keys(payload).length === 0) {
+        throw new Error('No admin updates provided');
+      }
+
+      const response = await this.callAdminFunction<{
+        success: boolean;
+        profile: {
+          id: string;
+          email: string;
+          firstName: string;
+          lastName: string;
+          role: 'admin' | 'staff';
+          isApproved: boolean;
+          approvedBy: string | null;
+          approvedAt: string | null;
+          createdAt: string;
+        };
+      }>('/admin/update-profile', {
+        userId,
+        updates: payload,
+      });
+
+      const updated = response.profile;
+
+      return {
+        id: updated.id,
+        email: updated.email,
+        firstName: updated.firstName,
+        lastName: updated.lastName,
+        role: updated.role,
+        isApproved: updated.isApproved,
+        approvedBy: updated.approvedBy ?? undefined,
+        approvedAt: updated.approvedAt ? new Date(updated.approvedAt) : undefined,
+        createdAt: new Date(updated.createdAt),
+      };
+    } catch (error) {
+      logger.error('Admin update user error', error instanceof Error ? error : new Error(String(error)));
       throw error;
     }
   }

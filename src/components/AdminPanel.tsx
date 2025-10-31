@@ -121,13 +121,8 @@ export function AdminPanel() {
   };
 
   const handleApproveUser = (userId: string) => {
-    const approver = profile?.email ?? currentUserId;
-    if (!approver) {
-      return;
-    }
-
     return withUserAction(userId, async () => {
-      await AuthService.approveUser(userId, approver);
+      await AuthService.adminUpdateUser(userId, { isApproved: true });
       showSuccessToast('User approved', 'The account now has full access.');
     });
   };
@@ -138,15 +133,33 @@ export function AdminPanel() {
       showSuccessToast('User rejected', 'The account request has been removed.');
     });
 
-  const handleRoleChange = (userId: string, role: 'admin' | 'staff') =>
-    withUserAction(userId, async () => {
-      await AuthService.updateProfile(userId, { role });
-      showSuccessToast('Role updated', `User is now ${role}.`);
+  const handleRoleChange = (
+    userId: string,
+    currentRole: 'admin' | 'staff',
+    nextRole: 'admin' | 'staff',
+    displayName: string,
+  ) => {
+    if (currentRole === nextRole) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Change ${displayName}'s role from ${currentRole} to ${nextRole}? They will immediately have ${nextRole} permissions.`,
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    return withUserAction(userId, async () => {
+      await AuthService.adminUpdateUser(userId, { role: nextRole });
+      showSuccessToast('Role updated', `${displayName} is now ${nextRole}.`);
     });
+  };
 
   const handleToggleApproval = (userId: string, approved: boolean) =>
     withUserAction(userId, async () => {
-      await AuthService.updateProfile(userId, { isApproved: approved });
+      await AuthService.adminUpdateUser(userId, { isApproved: approved });
       showSuccessToast(
         approved ? 'Access restored' : 'Access revoked',
         approved
@@ -569,7 +582,14 @@ export function AdminPanel() {
                         <TableCell>
                           <Select
                             value={account.role}
-                            onValueChange={(value) => handleRoleChange(account.id, value as 'admin' | 'staff')}
+                            onValueChange={(value) =>
+                              handleRoleChange(
+                                account.id,
+                                account.role,
+                                value as 'admin' | 'staff',
+                                `${account.firstName} ${account.lastName}`.trim() || account.email,
+                              )
+                            }
                             disabled={loading || isSelf}
                           >
                             <SelectTrigger className="h-8">
