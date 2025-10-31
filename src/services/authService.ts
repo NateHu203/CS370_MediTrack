@@ -341,6 +341,58 @@ export class AuthService {
   }
 
   /**
+   * Admin: Fetch invitation codes
+   */
+  static async getInvitationCodes(): Promise<InvitationCode[]> {
+    try {
+      const { data, error } = await supabase
+        .from('invitation_codes')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        throw new Error(`Failed to fetch invitation codes: ${error.message}`);
+      }
+
+      return (data || []).map((code) => ({
+        id: code.id,
+        code: code.code,
+        email: code.email ?? undefined,
+        createdBy: code.created_by,
+        createdAt: new Date(code.created_at),
+        expiresAt: new Date(code.expires_at),
+        usedBy: code.used_by ?? undefined,
+        usedAt: code.used_at ? new Date(code.used_at) : undefined,
+        isActive: code.is_active,
+      }));
+    } catch (error) {
+      logger.error('Get invitation codes error', error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+  }
+
+  /**
+   * Admin: Deactivate invitation code
+   */
+  static async deactivateInvitationCode(codeId: string): Promise<void> {
+    try {
+      const { error } = await supabase
+        .from('invitation_codes')
+        .update({ is_active: false })
+        .eq('id', codeId);
+
+      if (error) {
+        throw new Error(`Failed to deactivate invitation code: ${error.message}`);
+      }
+
+      logger.info('Invitation code deactivated', { codeId });
+    } catch (error) {
+      logger.error('Deactivate invitation code error', error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+  }
+
+  /**
    * Generate random invitation code
    */
   private static generateInvitationCode(): string {
@@ -425,7 +477,17 @@ export class AuthService {
         throw new Error(`Failed to get users: ${error.message}`);
       }
 
-      return data || [];
+      return (data || []).map(user => ({
+        id: user.id,
+        email: user.email,
+        firstName: user.first_name,
+        lastName: user.last_name,
+        role: user.role,
+        isApproved: user.is_approved,
+        approvedBy: user.approved_by,
+        approvedAt: user.approved_at ? new Date(user.approved_at) : undefined,
+        createdAt: new Date(user.created_at)
+      }));
     } catch (error) {
       logger.error('Get all users error', error instanceof Error ? error : new Error(String(error)));
       throw error;
@@ -437,20 +499,45 @@ export class AuthService {
    */
   static async rejectUser(userId: string): Promise<void> {
     try {
-      // Delete the user profile and auth user
-      const { error: profileError } = await supabase
-        .from('user_profiles')
-        .delete()
-        .eq('id', userId);
-
-      if (profileError) {
-        throw new Error(`Failed to reject user profile: ${profileError.message}`);
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      if (!supabaseUrl) {
+        throw new Error('Missing Supabase configuration');
       }
 
-      // Note: Supabase auth users cannot be deleted via client SDK
-      // This would need to be done via admin API or manual cleanup
-      
-      logger.info('User rejected', { userId });
+      const session = await this.getSession();
+      const accessToken = session?.access_token;
+
+      if (!accessToken) {
+        throw new Error('You must be signed in to reject users');
+      }
+
+      const response = await fetch(
+        `${supabaseUrl}/functions/v1/server/make-server-be81afe8/admin/reject-user`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ userId }),
+        },
+      );
+
+      if (!response.ok) {
+        let message = 'Failed to reject user';
+        try {
+          const payload = await response.json();
+          if (payload?.error) {
+            message = payload.error;
+          }
+        } catch (parseError) {
+          logger.warn('Failed to parse reject user error response', parseError as Error);
+        }
+
+        throw new Error(message);
+      }
+
+      logger.info('User rejected and auth removed', { userId });
     } catch (error) {
       logger.error('Reject user error', error instanceof Error ? error : new Error(String(error)));
       throw error;

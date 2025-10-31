@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from './contexts/AuthContext';
 import { AuthenticationPage } from './components/auth/AuthenticationPage';
 import { FormularyView } from './components/FormularyView';
@@ -8,17 +8,20 @@ import { EditDispensingRecordDialog } from './components/EditDispensingRecordDia
 import { StockManagement } from './components/StockManagement';
 import { OfflineSync } from './components/OfflineSync';
 import { ProfilePage } from './components/auth/ProfilePage';
+import { AdminPanel } from './components/AdminPanel';
 import { Button } from './components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs';
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from './components/ui/sheet';
-import { Pill, ClipboardList, Package, Menu, LogOut, User } from 'lucide-react';
+import { cn } from './components/ui/utils';
+import type { LucideIcon } from 'lucide-react';
+import { Pill, ClipboardList, Package, Menu, LogOut, User, ShieldCheck } from 'lucide-react';
 import { Medication, DispensingRecord, InventoryItem, User as UserType } from './types/medication';
 import { MedicationService } from './services/medicationService';
 import { syncService } from './services/syncService';
 import { OfflineStore } from './utils/offlineStore';
 import { logger } from './utils/logger';
 
-type AppSection = 'formulary' | 'dispensing' | 'inventory' | 'profile';
+type AppSection = 'formulary' | 'dispensing' | 'inventory' | 'profile' | 'admin';
 
 export default function App() {
   const { user, profile, isLoading, signOut, isAuthenticated } = useAuth();
@@ -27,7 +30,6 @@ export default function App() {
   const [medications, setMedications] = useState<Medication[]>([]);
   const [dispensingRecords, setDispensingRecords] = useState<DispensingRecord[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
-  const [users, setUsers] = useState<UserType[]>([]);
   const [currentUser, setCurrentUser] = useState<UserType | null>(null);
   const [pendingChanges, setPendingChanges] = useState(0);
   const [activeSection, setActiveSection] = useState<AppSection>('formulary');
@@ -37,6 +39,8 @@ export default function App() {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [lastLoadedMode, setLastLoadedMode] = useState<'authenticated' | 'public' | null>(null);
+
+  const isAdmin = profile?.role === 'admin';
 
   // Initialize currentUser when authentication completes
   useEffect(() => {
@@ -114,7 +118,6 @@ export default function App() {
       let medicationsData: Medication[] = [];
       let dispensingData: DispensingRecord[] = [];
       let inventoryData: InventoryItem[] = [];
-      let usersData: UserType[] = [];
 
       if (!authenticated) {
         syncService.stopRealtime();
@@ -123,11 +126,10 @@ export default function App() {
       if (navigator.onLine) {
         if (authenticated) {
           try {
-            [medicationsData, dispensingData, inventoryData, usersData] = await Promise.all([
+            [medicationsData, dispensingData, inventoryData] = await Promise.all([
               MedicationService.getAllMedications(),
               MedicationService.getAllDispensingRecords(),
               MedicationService.getAllInventory(),
-              MedicationService.getAllUsers(),
             ]);
             syncService.startMedicationsRealtime();
           } catch (err) {
@@ -135,7 +137,6 @@ export default function App() {
             medicationsData = await OfflineStore.getAllMedications();
             dispensingData = [];
             inventoryData = [];
-            usersData = [];
           }
         } else {
           try {
@@ -153,13 +154,11 @@ export default function App() {
         medicationsData = await OfflineStore.getAllMedications();
         inventoryData = [];
         dispensingData = [];
-        usersData = [];
       }
 
       setMedications(medicationsData);
       setDispensingRecords(authenticated ? dispensingData : []);
       setInventory(inventoryData);
-      setUsers(authenticated ? usersData : []);
       setPendingChanges(0);
       setLastLoadedMode(mode);
 
@@ -168,7 +167,6 @@ export default function App() {
         medications: medicationsData.length,
         dispensingRecords: dispensingData.length,
         inventory: inventoryData.length,
-        users: usersData.length,
       });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to load data';
@@ -390,22 +388,33 @@ export default function App() {
     }
   };
 
-  const navigationSections: Array<{
-    key: Exclude<AppSection, 'profile'>;
+  const navigationSections = useMemo<Array<{
+    key: Exclude<AppSection, 'profile' | 'admin'>;
     label: string;
-    icon: typeof Pill;
+    icon: LucideIcon;
     requiresAuth?: boolean;
-  }> = [
-    { key: 'formulary', label: 'Formulary', icon: Pill },
-    { key: 'dispensing', label: 'Dispensing Log', icon: ClipboardList, requiresAuth: true },
-    { key: 'inventory', label: 'Inventory', icon: Package, requiresAuth: true },
-  ];
+  }>>(() => {
+    const baseSections: Array<{
+      key: Exclude<AppSection, 'profile' | 'admin'>;
+      label: string;
+      icon: LucideIcon;
+      requiresAuth?: boolean;
+    }> = [
+      { key: 'formulary', label: 'Formulary', icon: Pill },
+      { key: 'dispensing', label: 'Dispensing Log', icon: ClipboardList, requiresAuth: true },
+      { key: 'inventory', label: 'Inventory', icon: Package, requiresAuth: true },
+    ];
+    return baseSections;
+  }, [isAdmin]);
 
   const tabValue = navigationSections.some(({ key }) => key === activeSection)
     ? activeSection
-    : 'formulary';
+    : '__none';
 
   const handleSectionChange = (section: AppSection) => {
+    if (section === 'admin' && !isAdmin) {
+      return;
+    }
     if (!isAuthenticated && section !== 'formulary') {
       setShowAuthModal(true);
       return;
@@ -511,15 +520,41 @@ export default function App() {
           {/* User Menu */}
           <div className="flex items-center gap-2">
             {isAuthenticated && (
-              <Button
-                variant={activeSection === 'profile' ? 'secondary' : 'outline'}
-                size="sm"
-                className="hidden sm:flex items-center gap-2"
-                onClick={() => handleSectionChange('profile')}
-              >
-                <User className="size-4" />
-                <span className="hidden md:inline">Profile</span>
-              </Button>
+              <div className="hidden sm:flex items-center overflow-hidden rounded-lg border bg-background/80 shadow-sm">
+                {isAdmin && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-pressed={activeSection === 'admin'}
+                    className={cn(
+                      'rounded-none px-3 h-9 gap-2 text-sm first:rounded-l-lg transition-colors',
+                      activeSection === 'admin'
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : 'text-muted-foreground hover:bg-muted/60'
+                    )}
+                    onClick={() => handleSectionChange('admin')}
+                  >
+                    <ShieldCheck className="size-4" />
+                    <span className="hidden lg:inline">Admin</span>
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-pressed={activeSection === 'profile'}
+                  className={cn(
+                    'rounded-none px-3 h-9 gap-2 text-sm last:rounded-r-lg transition-colors',
+                    isAdmin ? '' : 'first:rounded-l-lg',
+                    activeSection === 'profile'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'text-muted-foreground hover:bg-muted/60'
+                  )}
+                  onClick={() => handleSectionChange('profile')}
+                >
+                  <User className="size-4" />
+                  <span className="hidden md:inline">Profile</span>
+                </Button>
+              </div>
             )}
 
             {user ? (
@@ -558,6 +593,7 @@ export default function App() {
                                   variant={isActive ? 'secondary' : 'ghost'}
                                   size="sm"
                                   className={`justify-start gap-2 ${isRestricted ? 'opacity-70' : ''}`}
+                                  disabled={isRestricted}
                                   onClick={() => handleSectionChange(key)}
                                   title={isRestricted ? 'Log in to access this area' : undefined}
                                 >
@@ -567,6 +603,19 @@ export default function App() {
                               </SheetClose>
                             );
                           })}
+                          {isAdmin && (
+                            <SheetClose asChild>
+                              <Button
+                                variant={activeSection === 'admin' ? 'secondary' : 'ghost'}
+                                size="sm"
+                                className="justify-start gap-2"
+                                onClick={() => handleSectionChange('admin')}
+                              >
+                                <ShieldCheck className="size-4" />
+                                Admin
+                              </Button>
+                            </SheetClose>
+                          )}
                           <SheetClose asChild>
                             <Button
                               variant={activeSection === 'profile' ? 'secondary' : 'ghost'}
@@ -633,7 +682,7 @@ export default function App() {
           onValueChange={(value) => handleSectionChange(value as AppSection)}
           className="w-full"
         >
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="w-full flex flex-wrap justify-start gap-2">
             {navigationSections.map(({ key, label, icon: Icon, requiresAuth }) => {
               const isRestricted = requiresAuth && !isAuthenticated;
 
@@ -642,6 +691,7 @@ export default function App() {
                   key={key}
                   value={key}
                   className={`flex items-center gap-2 ${isRestricted ? 'opacity-70' : ''}`}
+                  disabled={isRestricted}
                   title={isRestricted ? 'Log in to access this area' : undefined}
                 >
                   <Icon className="size-4" />
@@ -652,11 +702,11 @@ export default function App() {
           </TabsList>
         </Tabs>
 
-        {isAuthenticated && activeSection !== 'profile' && (
+        {isAuthenticated && activeSection !== 'profile' && activeSection !== 'admin' && (
           <OfflineSync pendingChanges={pendingChanges} onSync={handleSync} />
         )}
 
-        {isLoadingData && activeSection !== 'profile' ? (
+        {isLoadingData && activeSection !== 'profile' && activeSection !== 'admin' ? (
           <div className="text-center py-8">
             <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto mb-4"></div>
             <p className="text-muted-foreground">Loading data...</p>
@@ -694,6 +744,8 @@ export default function App() {
             )}
 
             {activeSection === 'profile' && isAuthenticated && <ProfilePage />}
+
+            {activeSection === 'admin' && isAuthenticated && isAdmin && <AdminPanel />}
           </div>
         )}
       </main>
