@@ -443,7 +443,7 @@ export class MedicationService {
             const s = raw === null || raw === undefined ? '' : String(raw);
             const digits = s.replace(/\D/g, '');
             const n = parseInt(digits, 10);
-            return Number.isFinite(n) && n > 0 ? n : 1;
+            return Number.isFinite(n) && n >= 0 ? n : 1;
           })(),
           dose: record.dose_instructions || '',
           lotNumber: record.lot_number || '',
@@ -483,8 +483,8 @@ export class MedicationService {
 
   // OPTIONAL BUT NICE: server-side validation that matches your UI (natural numbers only)
   if (updates.quantity !== undefined) { // NEW
-    if (!Number.isInteger(updates.quantity) || updates.quantity <= 0) {
-      throw new Error('Quantity must be a positive whole number');
+    if (!Number.isInteger(updates.quantity) || updates.quantity < 0) {
+      throw new Error('Quantity must be a non-negative whole number');
     }
   }
     const updateData: any = {};
@@ -603,7 +603,7 @@ export class MedicationService {
         const s = raw === null || raw === undefined ? '' : String(raw);
         const digits = s.replace(/\D/g, '');
         const n = parseInt(digits, 10);
-        return Number.isFinite(n) && n > 0 ? n : 1;
+        return Number.isFinite(n) && n >= 0 ? n : 1;
       })(),
       dose: data.dose_instructions,
       lotNumber: data.lot_number || '',
@@ -791,7 +791,7 @@ export class MedicationService {
         .select('id, qty_units')
         .eq('medication_id', rec.medication_id)
         .eq('lot_number', rec.lot_number)
-        .single();
+        .maybeSingle();
 
       if (lot) {
         await MedicationService.updateInventoryItem(lot.id, {
