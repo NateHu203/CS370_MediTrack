@@ -1,4 +1,4 @@
-# Emory CS370 Computer Science Practinum - MediTrack
+# Emory CS370 Computer Science Practicum - MediTrack
 
 [![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://reactjs.org) [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org) [![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev) [![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com) [![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com) [![Vercel](https://img.shields.io/badge/Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://vercel.com)
 
@@ -30,7 +30,7 @@ npm run dev
 For complete step-by-step instructions on deploying this application to production (Vercel + Supabase), please see the [Deployment Guide](./DEPLOYMENT_GUIDE.md).
 
 ## User Manual
-Please check the following documentation resource for guidances to navigate the system:
+Please check the following documentation resource for guidance to navigate the system:
 * [MediTrack - User Manual](./MediTrack%20-%20User%20Manual.pdf)
 
 ## Credits
